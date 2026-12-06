@@ -49,6 +49,7 @@
 #define LEGACY_SOD_DIR "/dev_hdd0/game/ECWOLFSOD/USRDIR"
 #define MODS_DIR       PS3_USRDIR "/mods"
 #define RETURN_MARKER  PS3_USRDIR "/ps3_return_to_launcher"
+#define LAST_FILE      PS3_USRDIR "/launcher_last.txt"
 #define RELOAD_SELF    PS3_USRDIR "/RELOAD.SELF"
 
 volatile int ps3_launcher_active;
@@ -174,6 +175,8 @@ typedef struct
 	char files[MAX_FILES][MAX_PATH_LEN];
 	int num_files;
 	int is_mod;
+	char id[MAX_NAME];              /* the mod's folder, a game's extension */
+	int autostart;                  /* mod.txt "autostart = 1" */
 } entry_t;
 
 static entry_t entries[MAX_ENTRIES];
@@ -425,6 +428,7 @@ ScanSets(void)
 		}
 
 		snprintf(e->data, sizeof(e->data), "%s", known_sets[i].ext);
+		snprintf(e->id, sizeof(e->id), "%s", known_sets[i].ext);
 	}
 }
 
@@ -527,6 +531,7 @@ AddMod(const char *folder)
 	}
 
 	qsort(names, n, MAX_NAME, CompareNames);
+	snprintf(e->id, sizeof(e->id), "mods/%.*s", MAX_NAME - 6, folder);
 
 	for (i = 0; i < n; i++)
 	{
@@ -554,6 +559,11 @@ AddMod(const char *folder)
 			if (!strcasecmp(key, "name") && *value)
 			{
 				snprintf(e->label, sizeof(e->label), "%.*s", MAX_NAME - 1, value);
+			}
+			else if (!strcasecmp(key, "autostart"))
+			{
+				e->autostart = *value == '1' || !strcasecmp(value, "yes") ||
+					!strcasecmp(value, "on") || !strcasecmp(value, "true");
 			}
 			else if (!strcasecmp(key, "data") && *value)
 			{
@@ -742,11 +752,77 @@ DrawMenu(int tab, int selected, int top)
 }
 
 /* An index into entries[], or -1 to leave for the XMB */
+/* The entry played last (launcher_last.txt, its id): the menu starts on it */
+static int
+ReadLast(void)
+{
+	FILE *f = fopen(LAST_FILE, "r");
+	char line[MAX_NAME + 8];
+	char *id;
+	int i;
+
+	if (!f)
+	{
+		return -1;
+	}
+
+	if (!fgets(line, sizeof(line), f))
+	{
+		line[0] = 0;
+	}
+	fclose(f);
+	id = Trim(line);
+
+	for (i = 0; id[0] && i < num_entries; i++)
+	{
+		if (!strcmp(entries[i].id, id))
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+static void
+WriteLast(int chosen)
+{
+	FILE *f = fopen(LAST_FILE, "w");
+
+	if (f)
+	{
+		fprintf(f, "%s\n", entries[chosen].id);
+		fclose(f);
+	}
+}
+
 static int
 RunMenu(void)
 {
 	int tab = tab_count[TAB_GAMES] > 0 ? TAB_GAMES : TAB_MODS;
 	int selected[2] = { 0, 0 }, top[2] = { 0, 0 };
+	const int lastPlayed = ReadLast();
+
+	if (lastPlayed >= 0)
+	{
+		int t, k;
+
+		for (t = 0; t < 2; t++)
+		{
+			for (k = 0; k < tab_count[t]; k++)
+			{
+				if (tab_items[t][k] == lastPlayed)
+				{
+					tab = t;
+					selected[t] = k;
+					if (k >= visible_rows)
+					{
+						top[t] = k - visible_rows + 1;
+					}
+				}
+			}
+		}
+	}
 	/* as if everything were held: the button that started the game from
 	   the XMB must not pick an entry by itself */
 	unsigned last = ~0u;
@@ -838,7 +914,7 @@ void
 PS3_Launcher_Run(int *argc, char ***argv)
 {
 	const char *argv0 = (*argc > 0 && (*argv)[0]) ? (*argv)[0] : "ecwolf";
-	int returning, chosen = 0, i;
+	int returning, chosen = 0, autostarted = 0, i;
 
 	/* a command line given (the host harness): as it is */
 	if (*argc > 1)
@@ -887,7 +963,20 @@ PS3_Launcher_Run(int *argc, char ***argv)
 		return;
 	}
 
-	if (num_entries > 1 || returning)
+	/* a mod with "autostart = 1" in its mod.txt: played without the menu
+	   when the game starts from the XMB (its Quit still comes back here) */
+	for (i = 0; !returning && i < num_entries; i++)
+	{
+		if (entries[i].autostart)
+		{
+			PS3_Log("Launcher: autostart (mod.txt): '%s'", entries[i].label);
+			chosen = i;
+			autostarted = 1;
+			break;
+		}
+	}
+
+	if (!autostarted && (num_entries > 1 || returning))
 	{
 		ReadScreenFit();
 		PS3_Display_Init();
@@ -915,6 +1004,7 @@ PS3_Launcher_Run(int *argc, char ***argv)
 		}
 	}
 
+	WriteLast(chosen);
 	ArgsForEntry(&entries[chosen], argv0);
 
 	PS3_Log("Launcher: '%s'", entries[chosen].label);

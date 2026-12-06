@@ -735,6 +735,62 @@ void R_GPU_NewLevel()
 	texCache.clear();
 }
 
+// The textures of the level on the RSX before it starts. Each one was
+// converted (by columns to by rows, a mask) and uploaded the first time it
+// was drawn: with a mod's high resolution textures (an HD pack's 256x256
+// sprites and more) a guard turning, firing or falling brought several new
+// ones in a frame, and the game stopped for a moment. TexMan.PrecacheLevel
+// already decodes them (all the frames of the sprites in the level); here
+// they go to the RSX too. Walls and flats first, then the sprites, up to
+// half of the texture memory: the rest for what comes in during the level.
+void R_GPU_PrecacheLevel(const BYTE *hitlist, int count)
+{
+	if(!r_gpu_renderer || !GPU_Ready())
+		return;
+
+	const unsigned budget = GPU_TexMemTotal() / 2;
+	const unsigned before = GPU_TexMemUsed();
+	unsigned made = 0, left = 0;
+
+	for(int pass = 0; pass < 2; ++pass)
+	{
+		for(int i = 0; i < count; ++i)
+		{
+			if(!hitlist[i])
+				continue;
+
+			FTexture *tex = TexMan.ByIndex(i);
+			if(!tex)
+				continue;
+
+			const bool sprite = tex->UseType == FTexture::TEX_Sprite;
+			if(sprite != (pass == 1))
+				continue;
+
+			if(GPU_TexMemUsed() >= budget)
+			{
+				++left;
+				continue;
+			}
+
+			const size_t had = texCache.size();
+			if(sprite)
+				GetTexture(tex, TEX_SPRITE);
+			else
+			{
+				if(hitlist[i] & 1)
+					GetTexture(tex, TEX_WALL);
+				if(hitlist[i] & 2)
+					GetTexture(tex, TEX_FLAT);
+			}
+			made += texCache.size() - had;
+		}
+	}
+
+	PS3_GPU_Log("[gpu] level textures on the RSX: %u (%u KB)%s", made,
+		(GPU_TexMemUsed() - before) >> 10, left ? ", the rest when first seen (half the texture memory)" : "");
+}
+
 void R_GPU_HoldView(bool on)
 {
 	PS3_Display_HoldView(on);

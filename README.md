@@ -109,7 +109,20 @@ folder:
 ```
 name = My Mod        the name shown
 data = wl6           the game it plays on (default: the first installed)
+autostart = 1        play this mod straight away when ECellWolf starts
 ```
+
+`data` is the extension of the game's files: `wl6` (Wolfenstein 3D), `wl1`
+(its shareware episode), `sod` (Spear of Destiny), `sd2` (Return to Danger),
+`sd3` (Ultimate Challenge), `sdm` (the Spear demo) or `n3d` (Super 3-D
+Noah's Ark). The launcher's log (`ecwolf_log.txt`) lists the files it
+loaded. `sd2` and `sd3` load Spear of Destiny's files and the mission
+pack's on top.
+
+With `autostart = 1` the game skips the menu and plays that mod when it's
+started from the XMB; quitting from the game's menu still goes back to the
+launcher, where the other games and mods are. Without it, the menu starts
+on whatever was played last.
 
 A vanilla mod that ships its own data files with its own extension
 (Needle of Tears' `VSWAP.NDM`, `GAMEMAPS.NDM`...) goes in a folder the same
