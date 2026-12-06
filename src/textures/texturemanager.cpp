@@ -52,6 +52,9 @@
 #include "g_mapinfo.h"
 #include "gamemap.h"
 #include "farchive.h"
+#ifdef I_AM_PS3
+#include "r_gpu.h"
+#endif
 
 #define TEXTCOLOR_ORANGE
 
@@ -1281,6 +1284,11 @@ void FTextureManager::PrecacheLevel (void)
 #if 0
 	// Debug code - Show number of textures precached
 	Printf("%d textures precached\n", numcached);
+#endif
+#ifdef I_AM_PS3
+	// ECellWolf: and on the RSX, so a mod's large textures don't stop the
+	// game the first time they're seen
+	R_GPU_PrecacheLevel(hitlist+1, cnt-1);
 #endif
 	delete[] hitlist;
 }
